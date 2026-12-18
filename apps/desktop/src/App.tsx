@@ -5,7 +5,7 @@ import { useOwnShip } from "./hooks/useOwnShip";
 import { useAis } from "./hooks/useAis";
 import { useCameras } from "./hooks/useCameras";
 import type { MobPoint } from "./nav/types";
-import emblemUrl from "./assets/brand/irbis-emblem-mark.png";
+import emblemUrl from "./assets/brand/irbis-emblem.png";
 import { AisShipIcon, RadarIcon, RadarIconAB, RadarIconInfo, RadarIconMarpa } from "./components/DockIcons";
 import { MarineTopbar, formatCoordParts } from "./components/MarineTopbar";
 import { SettingsPanel } from "./components/SettingsPanel";

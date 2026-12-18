@@ -1313,8 +1313,8 @@ function createNautilusBridge({ port = 18768 } = {}) {
       libCells = Array.isArray(listed.cells) ? listed.cells : [];
       for (const c of libCells) {
         const id = String(c.name || "").toUpperCase();
-        // TR* vendor ENC şimdilik listede yok (OEM M_KEY / cell_not_found)
-        if (!id || /^TR/i.test(id)) continue;
+        if (!id) continue;
+        // TR* vendor hücreleri dahil (Hafta17 + PERMIT + M_KEY)
         cells.set(id, {
           id,
           name: id,
