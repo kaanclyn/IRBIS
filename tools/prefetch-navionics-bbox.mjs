@@ -17,6 +17,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const NavionicsTileServer = require("../vendor/navionics/NavionicsTileServer.js");
 
 const SEACHART = { transparent: "false", ugc: "false", layer: "0", du: "1", sd: "2", sa: "false" };
+const SONARCHART = { transparent: "true", ugc: "false", layer: "1", du: "1", sd: "2", sa: "false" };
 
 /** Varsayılan: İzmir + Çeşme + Urla (+ Aliağa). --bbox W,S,E,N ile değiştir. */
 const DEFAULT_BBOX = { west: 25.8, east: 27.6, south: 37.7, north: 39.0 };
@@ -80,12 +81,13 @@ async function main() {
   const zooms = (arg("--z", DEFAULT_ZOOMS.join(",")) || "")
     .split(",")
     .map((s) => Number(s.trim()))
-    .filter((n) => Number.isFinite(n) && n >= 1 && n <= 22);
+    .filter((n) => Number.isFinite(n) && n >= 0 && n <= 22);
   // Browse-benzeri tempo: düşük concurrency (varsayılan 4). 28+ → Garmin 429.
   const concurrency = Math.max(1, Math.min(8, Number(arg("--concurrency", "4")) || 4));
   const delayMs = Math.max(0, Number(arg("--delay-ms", "40")) || 40);
   const logName = arg("--log", "prefetch-izmir.log");
-  const layer = "navionics";
+  const layer = arg("--layer", "navionics") === "sonar" ? "sonar" : "navionics";
+  const chartParams = layer === "sonar" ? SONARCHART : SEACHART;
 
   if (!zooms.length) {
     console.error("No zoom levels");
@@ -108,7 +110,7 @@ async function main() {
     process.exit(1);
   }
   log(
-    `START bbox=${JSON.stringify(BBOX)} zooms=${zooms.join(",")} concurrency=${concurrency} delayMs=${delayMs} cache=${cacheDir} (NDataReader/NavionicsTileServer)`,
+    `START layer=${layer} bbox=${JSON.stringify(BBOX)} zooms=${zooms.join(",")} concurrency=${concurrency} delayMs=${delayMs} cache=${cacheDir} (NDataReader/NavionicsTileServer)`,
   );
 
   let downloaded = 0;
@@ -178,7 +180,7 @@ async function main() {
         while (globalThis.__navBackoff) await sleep(400);
 
         try {
-          const r = await server.fetchTile(String(z), String(x), String(y), SEACHART, layer);
+          const r = await server.fetchTile(String(z), String(x), String(y), chartParams, layer);
           const miss = r.offlineMiss || !r.buf || r.buf.length < 100;
           if (miss) {
             failed++;

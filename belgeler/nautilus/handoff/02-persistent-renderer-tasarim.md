@@ -1,4 +1,4 @@
-> **Konum:** `IRBIS tool/docs/md/nautilus/` — runtime PoC: `maps/`
+> **Konum:** `belgeler/nautilus/handoff/` — runtime PoC: `maps/`
 
 ---
 # Persistent Nautilus Renderer — Tasarım (05.11.2026)

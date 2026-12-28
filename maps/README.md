@@ -1,6 +1,6 @@
 ﻿# maps/
 
-Nautilus **runtime + PoC kaynak**. Dokümanlar `IRBIS tool/docs/md/nautilus/` altında.
+Nautilus **runtime + PoC kaynak**. Dokümanlar `belgeler/nautilus/` altında.
 
 | Yol | Kullanım |
 |-----|----------|

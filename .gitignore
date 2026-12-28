@@ -23,7 +23,7 @@ vendor/
 LIB/
 
 # Brand/docs may be local-heavy; keep structure in git if committed intentionally
-# IRBIS tool/brand/*.png can be large — ignore optional heavy binaries if needed later
+# belgeler/marka/*.png can be large — ignore optional heavy binaries if needed later
 
 # Local agent / IDE runtime
 .claude-flow/
@@ -41,7 +41,10 @@ native/**/smoke/
 maps/poc/**/build/
 maps/poc/out/
 
-# Heavy local docs under IRBIS tool
-IRBIS tool/docs/HeyCaptain-Bridge-Kilavuz-TR.pdf
-IRBIS tool/docs/chatgpt*.txt
+# Heavy local docs under belgeler
+belgeler/pdf/HeyCaptain-Bridge-Kilavuz-TR.pdf
+belgeler/chatgpt*.txt
+belgeler/radar/04-kayit/*.pcapng
+belgeler/sevencs/chartserver-degerlendirme-yazismasi.txt
+belgeler/sevencs/S-64-Ed-3.0.3-ENC-test-standardi.pdf
 

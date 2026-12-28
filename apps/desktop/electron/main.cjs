@@ -10,7 +10,6 @@ const { createCameraStreamProxy } = require("./cameraStreamProxy.cjs");
 const { createOnvifService } = require("./onvifService.cjs");
 const { createNautilusBridge } = require("./nautilusBridge.cjs");
 const { createMapEngineStore } = require("./mapEngineStore.cjs");
-const { createWebBridgeServer } = require("./webBridgeServer.cjs");
 const { log } = require("./log.cjs");
 
 /** @type {BrowserWindow | null} */
@@ -33,8 +32,6 @@ let onvif = null;
 let nautilus = null;
 /** @type {ReturnType<typeof createMapEngineStore> | null} */
 let mapEngine = null;
-/** @type {ReturnType<typeof createWebBridgeServer> | null} */
-let webBridge = null;
 
 function ensureChartLibrary() {
   if (!chartLib) chartLib = createChartLibrary();
@@ -44,11 +41,6 @@ function ensureChartLibrary() {
 function broadcast(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(channel, payload);
-  }
-  try {
-    webBridge?.publish?.(channel, payload);
-  } catch {
-    /* ignore */
   }
 }
 
@@ -118,7 +110,7 @@ function createWindow() {
       <h1>IRBIS yüklenemedi</h1>
       <p>code=${code}</p><p>${desc}</p><p>${url}</p>
       <p>Log: ${log.path}</p>
-      <p>Vite çalışıyor mu? <code>http://127.0.0.1:5173</code></p>
+      <p>Geliştirme sunucusu çalışıyor mu? <code>http://127.0.0.1:5173</code></p>
     </body></html>`;
     mainWindow?.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
   });
@@ -221,41 +213,7 @@ app.whenReady().then(async () => {
     nautilus = null;
   }
 
-  try {
-    webBridge = createWebBridgeServer({
-      port: Number(process.env.IRBIS_WEB_BRIDGE_PORT || 18769),
-      getOwnShip: () => nmea?.getState() ?? null,
-      getAis: () => nmea?.getAis() ?? { targets: [], count: 0 },
-      getMapCatalog: () => buildMapCatalog(),
-      setMapEngine: (engine) => {
-        const state = mapEngine?.setEngine(String(engine || "navionics"));
-        broadcast("irbis:map-engine-changed", state);
-        broadcast("irbis:chart-changed", { engine: state?.engine });
-        return state;
-      },
-      setNautilusCell: (cellId) => {
-        const state = mapEngine?.setNautilusCell(String(cellId || ""));
-        broadcast("irbis:map-engine-changed", state);
-        broadcast("irbis:chart-changed", { engine: "nautilus", cellId });
-        return state;
-      },
-      nautilusRescan: () => nautilus?.rescan?.() ?? [],
-      nautilusSetViewport: async (payload) => {
-        if (!nautilus) throw new Error("Nautilus bridge yok");
-        const cellId = payload?.cellId || mapEngine?.get()?.nautilusCellId;
-        return nautilus.setViewport({ ...payload, cellId });
-      },
-      nautilusPick: async (payload) => {
-        if (!nautilus) throw new Error("Nautilus bridge yok");
-        const cellId = payload?.cellId || mapEngine?.get()?.nautilusCellId;
-        return nautilus.pickFeature({ ...payload, cellId });
-      },
-    });
-    webBridge.start();
-  } catch (err) {
-    log.error("web bridge failed", err);
-    webBridge = null;
-  }
+  log.info("windows-only · web bridge kapalı");
 
   createWindow();
 
@@ -265,12 +223,6 @@ app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => {
-  try {
-    webBridge?.stop?.();
-  } catch {
-    /* ignore */
-  }
-  webBridge = null;
   nmea?.stop();
   nmea = null;
   try {

@@ -1,4 +1,4 @@
-> **Konum:** `IRBIS tool/docs/md/nautilus/` — runtime PoC: `maps/`
+> **Konum:** `belgeler/nautilus/olcum/` — runtime PoC: `maps/`
 
 ---
 # IRBIS × Nautilus — Chart Günlüğü / Check List

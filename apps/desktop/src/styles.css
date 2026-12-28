@@ -5317,6 +5317,25 @@ html[data-ui="light"] .side-panel-bridge {
   color: var(--dm-muted);
 }
 
+.windows-only {
+  height: 100%;
+  display: grid;
+  place-content: center;
+  gap: 8px;
+  text-align: center;
+  background: #070d14;
+  color: #e2e8f0;
+}
+.windows-only strong {
+  font-size: 22px;
+  letter-spacing: 0.08em;
+}
+.windows-only p {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 14px;
+}
+
 /* Eski floating sim bar gizle (artık ayarlarda) */
 .sim-cruise-bar {
   display: none !important;
