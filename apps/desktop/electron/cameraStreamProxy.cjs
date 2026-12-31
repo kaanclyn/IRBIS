@@ -58,18 +58,24 @@ function buildFfmpegArgs(rtspUrl, outFile) {
     "-rtsp_transport",
     "tcp",
     "-fflags",
-    "nobuffer+genpts+discardcorrupt",
+    "nobuffer+discardcorrupt",
     "-flags",
     "low_delay",
+    "-probesize",
+    "500000",
+    "-analyzeduration",
+    "500000",
+    "-max_delay",
+    "0",
     "-i",
     rtspUrl,
     "-an",
     "-vf",
-    "fps=6",
+    "scale='min(1280,iw)':-2,fps=12",
     "-c:v",
     "mjpeg",
     "-q:v",
-    "7",
+    "6",
     "-f",
     "image2",
     "-update",
@@ -77,6 +83,10 @@ function buildFfmpegArgs(rtspUrl, outFile) {
     "-y",
     outFile,
   ];
+}
+
+function jpegComplete(buf) {
+  return buf.length > 64 && buf[0] === 0xff && buf[1] === 0xd8 && buf[buf.length - 2] === 0xff && buf[buf.length - 1] === 0xd9;
 }
 
 function writeMultipartFrame(res, jpeg) {
@@ -285,13 +295,14 @@ function createCameraStreamProxy({ port = 18766, onStreamEvent } = {}) {
         if (!st.size || st.mtimeMs === session.fileMtime) return;
         session.fileMtime = st.mtimeMs;
         const jpeg = fs.readFileSync(session.jpegPath);
-        if (jpeg.length > 64 && jpeg[0] === 0xff && jpeg[1] === 0xd8) {
+        if (jpegComplete(jpeg)) {
+          session.rtspFrameAt = Date.now();
           pushFrame(session, jpeg);
         }
       } catch {
         /* file not ready */
       }
-    }, 120);
+    }, 40);
   }
 
   function scheduleSnap(session) {
@@ -301,7 +312,8 @@ function createCameraStreamProxy({ port = 18766, onStreamEvent } = {}) {
       if (!session.wanted || session.intentionalStop) return;
       try {
         const jpeg = await fetchJpeg(session.snapshotUrl, 5000);
-        if (session.wanted) pushFrame(session, jpeg);
+        const rtspFresh = session.rtspFrameAt && Date.now() - session.rtspFrameAt < 1200;
+        if (session.wanted && !rtspFresh) pushFrame(session, jpeg);
       } catch {
         /* snapshot miss — RTSP may still feed */
       }

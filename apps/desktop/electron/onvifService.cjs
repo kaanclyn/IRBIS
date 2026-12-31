@@ -183,41 +183,68 @@ function promisifyCam(cam, method, ...args) {
   });
 }
 
+function profileSource(profile) {
+  return String(
+    profile?.videoSourceConfiguration?.sourceToken ||
+      profile?.videoSourceConfiguration?.token ||
+      profile?.videoSourceConfiguration?.$?.token ||
+      "",
+  );
+}
+
+function profileWidth(profile) {
+  return Number(profile?.videoEncoderConfiguration?.resolution?.width) || 0;
+}
+
+function isThermalProfile(profile) {
+  const blob = `${profile?.name || ""} ${profile?.$?.token || profile?.token || ""} ${profileSource(profile)}`;
+  return THERMAL_RE.test(blob) || /VSIR|THERM|(^|[^A-Z])IR\d/i.test(profileSource(profile));
+}
+
+function entryOf(profile, fallback) {
+  return {
+    profileToken: profile.$?.token || profile.token,
+    profileName: profile.name || profile.$?.token || fallback,
+  };
+}
+
 function classifyProfileName(name) {
-  const n = String(name || "");
-  if (THERMAL_RE.test(n)) return "thermal";
-  return "visible";
+  return isThermalProfile({ name }) ? "thermal" : "visible";
+}
+
+function pickPreviewProfile(profiles) {
+  const list = Array.isArray(profiles) ? profiles : [];
+  return (
+    list
+      .filter((p) => {
+        const width = profileWidth(p);
+        return width > 0 && width <= 1920;
+      })
+      .sort((a, b) => Math.abs(profileWidth(a) - 1280) - Math.abs(profileWidth(b) - 1280))[0] ||
+    list[0] ||
+    null
+  );
 }
 
 function pickDualStreams(profiles) {
   const list = Array.isArray(profiles) ? profiles : [];
-  let visible = null;
-  let thermal = null;
-  for (const p of list) {
-    const kind = classifyProfileName(p.name || p.$.token || "");
-    const entry = {
-      profileToken: p.$.token || p.token,
-      profileName: p.name || p.$.token || "profile",
-    };
-    if (!entry.profileToken) continue;
-    if (kind === "thermal" && !thermal) thermal = entry;
-    else if (kind === "visible" && !visible) visible = entry;
+  const thermalProfiles = list.filter((p) => (p.$?.token || p.token) && isThermalProfile(p));
+  const visibleProfiles = list.filter((p) => (p.$?.token || p.token) && !isThermalProfile(p));
+  const preview = pickPreviewProfile(visibleProfiles);
+  const visible = preview ? entryOf(preview, "visible") : null;
+  let thermal = thermalProfiles[0] ? entryOf(pickPreviewProfile(thermalProfiles) || thermalProfiles[0], "thermal") : null;
+  if (!thermal && visible) {
+    const visibleProfile = list.find((p) => (p.$?.token || p.token) === visible.profileToken);
+    const visibleSource = profileSource(visibleProfile);
+    const otherSource = list.filter((p) => {
+      const token = p.$?.token || p.token;
+      const source = profileSource(p);
+      return token && source && visibleSource && source !== visibleSource;
+    });
+    const second = pickPreviewProfile(otherSource);
+    if (second) thermal = entryOf(second, "channel2");
   }
-  if (!visible && list[0]) {
-    visible = {
-      profileToken: list[0].$.token || list[0].token,
-      profileName: list[0].name || "profile0",
-    };
-  }
-  if (!thermal) {
-    const second = list.find((p) => (p.$.token || p.token) !== visible?.profileToken);
-    if (second && classifyProfileName(second.name) === "thermal") {
-      thermal = {
-        profileToken: second.$.token || second.token,
-        profileName: second.name || "thermal",
-      };
-    }
-  }
+  if (!visible && list[0]) return { visible: entryOf(list[0], "profile0"), thermal };
   return { visible, thermal };
 }
 
@@ -497,21 +524,40 @@ function createOnvifService({ registry, streamProxy, broadcast } = {}) {
     return registry.snapshot();
   }
 
-  async function ptzStop(cam) {
-    await promisifyCam(cam, "stop", { panTilt: true, zoom: true });
+  function profileTokenFor(raw, kind) {
+    const wanted = kind === "thermal" ? "thermal" : "visible";
+    return raw?.streams?.[wanted]?.profileToken || null;
+  }
+
+  async function ptzStop(cam, raw) {
+    const tokens = [...new Set([raw?.streams?.visible?.profileToken, raw?.streams?.thermal?.profileToken].filter(Boolean))];
+    if (!tokens.length) {
+      await promisifyCam(cam, "stop", { panTilt: true, zoom: true });
+      return;
+    }
+    for (const profileToken of tokens) {
+      try {
+        await promisifyCam(cam, "stop", { profileToken, panTilt: true, zoom: true });
+      } catch (err) {
+        log.warn(`ptz stop ${profileToken}`, err?.message || err);
+      }
+    }
   }
 
   /**
    * Joystick-style PTZ: continuousMove while held, explicit "stop" on release.
    * (Do NOT auto-stop — ODM-style hold-to-pan.)
+   * Zoom uses the viewed channel profile: visible DLTV and thermal IR are separate lenses.
    */
-  async function ptz({ id, action, speed = 0.55 }) {
+  async function ptz({ id, action, speed = 0.55, kind }) {
     const cam = await ensureSession(id);
+    const raw = registry?.getRaw(id);
     const sp = Math.min(1, Math.max(0.08, Number(speed) || 0.55));
+    const profileToken = profileTokenFor(raw, kind);
 
     if (action === "stop") {
       try {
-        await ptzStop(cam);
+        await ptzStop(cam, raw);
       } catch (err) {
         log.warn("ptz stop", err?.message || err);
       }
@@ -520,12 +566,12 @@ function createOnvifService({ registry, streamProxy, broadcast } = {}) {
 
     if (action === "home") {
       try {
-        await ptzStop(cam);
+        await ptzStop(cam, raw);
       } catch {
         /* ignore */
       }
       try {
-        await promisifyCam(cam, "gotoHomePosition", {});
+        await promisifyCam(cam, "gotoHomePosition", profileToken ? { profileToken } : {});
       } catch (err) {
         log.warn("ptz home", err?.message || err);
         return { ok: false, error: String(err?.message || err) };
@@ -568,8 +614,12 @@ function createOnvifService({ registry, streamProxy, broadcast } = {}) {
         throw new Error(`Bilinmeyen PTZ: ${action}`);
     }
 
+    if ((action === "zoomin" || action === "zoomout") && !profileToken) {
+      return { ok: false, error: "Bu kanalın zoom profili yok" };
+    }
+
     try {
-      await promisifyCam(cam, "continuousMove", velocity);
+      await promisifyCam(cam, "continuousMove", profileToken ? { ...velocity, profileToken } : velocity);
       return { ok: true };
     } catch (err) {
       log.warn(`ptz ${action}`, err?.message || err);
@@ -581,27 +631,32 @@ function createOnvifService({ registry, streamProxy, broadcast } = {}) {
     if (!streamProxy || !registry) return;
     for (const raw of registry.listRaw()) {
       try {
-        await ensureSession(raw.id);
-        for (const kind of ["visible", "thermal"]) {
-          const s = raw.streams?.[kind];
-          if (!s?.rtspUrl) continue;
-          const playUrl = await streamProxy.start({
-            cameraId: raw.id,
-            kind,
-            rtspUrl: s.rtspUrl,
-            snapshotUrl: s.snapshotUrl || null,
-            username: raw.username,
-            password: raw.password,
-          });
-          registry.patchPlayUrl(raw.id, kind, playUrl);
-        }
+        await refreshStreams(raw.id);
       } catch (err) {
-        log.warn(`hydrate ${raw.id}`, err?.message || err);
-        const cam = registry.getRaw(raw.id);
-        if (cam) {
-          cam.status = "offline";
-          cam.error = String(err?.message || err);
-          registry.upsert(cam);
+        log.warn(`hydrate refresh ${raw.id}`, err?.message || err);
+        try {
+          await ensureSession(raw.id);
+          for (const kind of ["visible", "thermal"]) {
+            const s = raw.streams?.[kind];
+            if (!s?.rtspUrl) continue;
+            const playUrl = await streamProxy.start({
+              cameraId: raw.id,
+              kind,
+              rtspUrl: s.rtspUrl,
+              snapshotUrl: s.snapshotUrl || null,
+              username: raw.username,
+              password: raw.password,
+            });
+            registry.patchPlayUrl(raw.id, kind, playUrl);
+          }
+        } catch (fallbackErr) {
+          log.warn(`hydrate ${raw.id}`, fallbackErr?.message || fallbackErr);
+          const cam = registry.getRaw(raw.id);
+          if (cam) {
+            cam.status = "offline";
+            cam.error = String(fallbackErr?.message || fallbackErr);
+            registry.upsert(cam);
+          }
         }
       }
     }

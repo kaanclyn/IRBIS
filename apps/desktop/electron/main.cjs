@@ -596,9 +596,30 @@ ipcMain.handle("irbis:camera-discover", async (_e, opts) => {
   return onvif.discover(opts?.timeoutMs ?? 5000);
 });
 
+function cameraAddError(err) {
+  const text = String(err?.message || err || "");
+  if (/NotAuthorized|401|Unauthorized|authorization/i.test(text)) {
+    return "Kamera kullanıcı adı veya şifresi yanlış";
+  }
+  if (/ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|timeout|timed out/i.test(text)) {
+    return "Kameraya ulaşılamadı. IP adresini kontrol et";
+  }
+  if (/ONVIF|SOAP|getProfiles|Device/i.test(text)) {
+    return "Bu adres doğru kamera değil veya ONVIF yanıtı vermedi";
+  }
+  return "Kamera eklenemedi";
+}
+
 ipcMain.handle("irbis:camera-add", async (_e, payload) => {
-  if (!onvif) throw new Error("ONVIF servisi yok");
-  return onvif.addCamera(payload || {});
+  if (!onvif) return { ok: false, error: "ONVIF servisi yok" };
+  try {
+    const snap = await onvif.addCamera(payload || {});
+    return snap;
+  } catch (err) {
+    const error = cameraAddError(err);
+    log.warn("camera add", error);
+    return { ok: false, error };
+  }
 });
 
 ipcMain.handle("irbis:camera-remove", async (_e, id) => {

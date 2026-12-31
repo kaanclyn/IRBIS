@@ -9,6 +9,27 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/png" href="/src/assets/brand/irbis-emblem.png" />
     <title>IRBIS</title>
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem("irbis.ui.prefs");
+          var prefs = raw ? JSON.parse(raw) : {};
+          var theme = prefs.theme === "light" ? "light" : "dark";
+          var scale = Number(prefs.textScale);
+          if (!scale) scale = prefs.text === "large" ? 115 : 100;
+          scale = Math.min(140, Math.max(80, Math.round(scale / 5) * 5));
+          document.documentElement.dataset.theme = theme;
+          document.documentElement.dataset.ui = theme;
+          document.documentElement.dataset.text = scale >= 115 ? "large" : "standard";
+          document.documentElement.style.setProperty("--text-scale", String(scale / 100));
+        } catch (e) {
+          document.documentElement.dataset.theme = "dark";
+          document.documentElement.dataset.ui = "dark";
+          document.documentElement.dataset.text = "standard";
+          document.documentElement.style.setProperty("--text-scale", "1");
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

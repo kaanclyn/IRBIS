@@ -47,7 +47,10 @@ export function useCameras() {
   const add = useCallback(
     async (payload: { host: string; port?: number; username: string; password: string; name?: string }) => {
       const r = await window.irbis?.cameraAdd?.(payload);
-      if (r) setSnap(r);
+      if (r && "ok" in r && r.ok === false) {
+        throw new Error(r.error || "Kamera eklenemedi");
+      }
+      if (r && "cameras" in r) setSnap(r);
       return r;
     },
     [],
@@ -65,12 +68,12 @@ export function useCameras() {
   const ptz = useCallback(
     async (
       action: "up" | "down" | "left" | "right" | "zoomin" | "zoomout" | "home" | "stop",
-      opts?: { id?: string; speed?: number },
+      opts?: { id?: string; speed?: number; kind?: StreamKind },
     ) => {
       const id = opts?.id ?? active?.id;
       if (!id) return { ok: false as const, error: "Kamera yok" };
       return (
-        window.irbis?.cameraPtz?.({ id, action, speed: opts?.speed }) ?? { ok: false, error: "IPC yok" }
+        window.irbis?.cameraPtz?.({ id, action, speed: opts?.speed, kind: opts?.kind }) ?? { ok: false, error: "IPC yok" }
       );
     },
     [active?.id],

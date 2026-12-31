@@ -327,7 +327,7 @@ interface IrbisApi {
     username: string;
     password: string;
     name?: string;
-  }) => Promise<CameraSnapshot>;
+  }) => Promise<CameraSnapshot | { ok: false; error: string }>;
   cameraRemove: (id: string) => Promise<CameraSnapshot | undefined>;
   cameraSetActive: (id: string) => Promise<{ ok: boolean; error?: string } & Partial<CameraSnapshot>>;
   cameraSetStream: (kind: "visible" | "thermal") => Promise<CameraSnapshot | null>;
@@ -336,6 +336,7 @@ interface IrbisApi {
     id: string;
     action: "up" | "down" | "left" | "right" | "zoomin" | "zoomout" | "home" | "stop";
     speed?: number;
+    kind?: "visible" | "thermal";
   }) => Promise<{ ok: boolean; error?: string }>;
   onCameras: (handler: (payload: CameraSnapshot) => void) => () => void;
 }

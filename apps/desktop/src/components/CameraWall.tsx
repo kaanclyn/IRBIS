@@ -23,6 +23,7 @@ export function CameraWall({
   onAssign,
   onClear,
   onLayoutChange,
+  onStreamChange,
 }: {
   layout: CamLayout;
   slots: CamSlot[];
@@ -33,6 +34,7 @@ export function CameraWall({
   onAssign: (index: number, cameraId: string) => void;
   onClear: (index: number) => void;
   onLayoutChange?: (layout: CamLayout) => void;
+  onStreamChange?: (index: number, stream: CamSlot["stream"]) => void;
 }) {
   const count = pip ? 1 : layout;
   const indices = pip ? [Math.min(focus, 3)] : [...Array(count).keys()];
@@ -63,7 +65,7 @@ export function CameraWall({
           const cam = cameras.find((c) => c.id === slot.cameraId) ?? null;
           const playUrl =
             slot.stream === "thermal"
-              ? cam?.streams.thermal?.playUrl ?? cam?.streams.visible?.playUrl ?? null
+              ? cam?.streams.thermal?.playUrl ?? null
               : cam?.streams.visible?.playUrl ?? null;
           const focused = !pip && focus === slotIndex;
 
@@ -94,12 +96,39 @@ export function CameraWall({
                 )}
               </div>
               <div className="cam-cell-chrome">
-                <span className="cam-cell-name">{cam?.name ?? `CH ${slotIndex + 1}`}</span>
+                <span className="cam-cell-name">
+                  {cam?.name ?? `CH ${slotIndex + 1}`}
+                  {cam ? ` · ${slot.stream === "thermal" ? "Termal" : "Görünür"}` : ""}
+                </span>
                 <span
                   className={`cam-cell-live${cam?.status === "online" ? " on" : ""}${cam?.status === "reconnecting" ? " wait" : ""}`}
                 >
                   {cam?.status === "online" ? "LIVE" : cam?.status === "reconnecting" ? "YENİDEN…" : cam ? "—" : "BOŞ"}
                 </span>
+                {!pip && cam?.streams.thermal && onStreamChange ? (
+                  <span className="cam-cell-streams">
+                    <button
+                      type="button"
+                      className={slot.stream !== "thermal" ? "active" : ""}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onStreamChange(slotIndex, "visible");
+                      }}
+                    >
+                      Görünür
+                    </button>
+                    <button
+                      type="button"
+                      className={slot.stream === "thermal" ? "active" : ""}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onStreamChange(slotIndex, "thermal");
+                      }}
+                    >
+                      Termal
+                    </button>
+                  </span>
+                ) : null}
                 {cam ? (
                   <button
                     type="button"
@@ -160,7 +189,7 @@ function LiveMjpeg({ src, alt }: { src: string; alt: string }) {
         release();
         objectUrl = next;
         setFrame(next);
-        timer = window.setTimeout(pull, 110);
+        timer = window.setTimeout(pull, 40);
       } catch {
         if (cancelled) return;
         timer = window.setTimeout(pull, 600);
