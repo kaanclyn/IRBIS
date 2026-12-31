@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const { startChartServer, defaultChartRoot } = require("./chartServer.cjs");
 const { createChartLibrary } = require("./chartLibrary.cjs");
 const { createNmeaService } = require("./nmeaService.cjs");
+const { createRadarService } = require("./radarService.cjs");
 const { startNavionicsServer } = require("./navionicsServer.cjs");
 const { createCameraRegistry } = require("./cameraRegistry.cjs");
 const { createCameraStreamProxy } = require("./cameraStreamProxy.cjs");
@@ -11,6 +12,9 @@ const { createOnvifService } = require("./onvifService.cjs");
 const { createNautilusBridge } = require("./nautilusBridge.cjs");
 const { createMapEngineStore } = require("./mapEngineStore.cjs");
 const { log } = require("./log.cjs");
+
+/** This build keeps Nautilus ENC available in code and serves Navionics as the visible chart. */
+const SHOW_NAUTILUS_ENC = false;
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null;
@@ -20,6 +24,8 @@ let chartServer = null;
 let navionics = null;
 /** @type {ReturnType<typeof createNmeaService> | null} */
 let nmea = null;
+/** @type {ReturnType<typeof createRadarService> | null} */
+let radar = null;
 /** @type {ReturnType<typeof createChartLibrary> | null} */
 let chartLib = null;
 /** @type {ReturnType<typeof createCameraRegistry> | null} */
@@ -57,6 +63,34 @@ function ensureNmea() {
   nmea = createNmeaService({ broadcast });
   nmea.start();
   return nmea;
+}
+
+function navFresh(stamp, maxAgeMs) {
+  if (!stamp?.receivedAtUtc) return false;
+  const age = Date.now() - Date.parse(stamp.receivedAtUtc);
+  return Number.isFinite(age) && age >= 0 && age <= maxAgeMs;
+}
+
+function ensureRadar() {
+  if (radar) return radar;
+  radar = createRadarService({
+    broadcast,
+    getNav: () => {
+      const state = nmea?.getState?.() || {};
+      const lat = state.lat;
+      const lon = state.lon;
+      const heading = state.headingDegTrue;
+      return {
+        lat: lat?.value,
+        lon: lon?.value,
+        heading: heading?.value,
+        fresh: navFresh(lat, 3000) && navFresh(lon, 3000) && navFresh(heading, 3000),
+      };
+    },
+    getTracks: () => nmea?.getRadarTracks?.() ?? [],
+  });
+  radar.start();
+  return radar;
 }
 
 function resolveDevUrl() {
@@ -153,7 +187,9 @@ function createWindow() {
 }
 
 function writeRendererLog(level, msg) {
-  log.info(`[renderer:${level}] ${msg}`);
+  const text = String(msg);
+  const clipped = text.length > 480 ? `${text.slice(0, 220)} …[${text.length} chars]` : text;
+  log.info(`[renderer:${level}] ${clipped}`);
 }
 
 app.whenReady().then(async () => {
@@ -175,6 +211,12 @@ app.whenReady().then(async () => {
     ensureNmea();
   } catch (err) {
     log.error("nmea service failed", err);
+  }
+
+  try {
+    ensureRadar();
+  } catch (err) {
+    log.error("radar service failed", err);
   }
 
   try {
@@ -225,6 +267,8 @@ app.whenReady().then(async () => {
 app.on("window-all-closed", () => {
   nmea?.stop();
   nmea = null;
+  radar?.stop();
+  radar = null;
   try {
     onvif?.stop?.();
   } catch {
@@ -290,7 +334,7 @@ ipcMain.handle("irbis:get-chart-config", async () => {
   const cfg = lib.getActiveConfig(svc.baseUrl);
   const navOk = !!(navionics?.running && navionics.tileUrlTemplate);
   const prefs = mapEngine?.get?.() ?? { engine: "navionics", nautilusCellId: null };
-  const wantNautilus = prefs.engine === "nautilus" && !!nautilus;
+  const wantNautilus = SHOW_NAUTILUS_ENC && prefs.engine === "nautilus" && !!nautilus;
 
   if (wantNautilus) {
     const cells = nautilus.list();
@@ -338,10 +382,10 @@ ipcMain.handle("irbis:get-chart-config", async () => {
           zoom: 12.2,
           worldCenter: [29.2768, 40.82281],
           worldZoom: 11.5,
-          cellName: "NAVIONICS",
+          cellName: "IRBIS BASE",
           bakeReady: true,
           readyCells: [],
-          warning: `Navionics · sim Tuzla (pcap) · ${navionics.cache?.count ?? "?"} karo`,
+          warning: `IRBIS base harita · ${navionics.cache?.count ?? "?"} karo`,
           hideWorldBasemap: true,
         }
       : {}),
@@ -352,25 +396,29 @@ function buildMapCatalog() {
   const prefs = mapEngine?.get?.() ?? { engine: "navionics", nautilusCellId: null };
   const navOk = !!(navionics?.running && navionics.tileUrlTemplate);
   return {
-    engine: prefs.engine,
+    engine: SHOW_NAUTILUS_ENC ? prefs.engine : "navionics",
     nautilusCellId: prefs.nautilusCellId,
     sources: [
       {
         id: "navionics",
-        label: "Navionics (offline karo)",
+        label: "IRBIS base harita",
         available: navOk,
         detail: navOk
-          ? `${navionics.cacheDir} · ~${navionics.cache?.count ?? "?"} tile`
-          : navionics?.error || "Navionics yok",
+          ? `~${navionics.cache?.count ?? "?"} karo`
+          : navionics?.error || "Harita yok",
       },
-      {
-        id: "nautilus",
-        label: "Nautilus ENC (SevenCs)",
-        available: !!nautilus && nautilus.list().length > 0,
-        detail: nautilus
-          ? `${nautilus.list().length} hücre · ${nautilus.status()?.renderMode || "draw"}`
-          : "Nautilus bridge yok",
-      },
+      ...(SHOW_NAUTILUS_ENC
+        ? [
+            {
+              id: "nautilus",
+              label: "Nautilus ENC (SevenCs)",
+              available: !!nautilus && nautilus.list().length > 0,
+              detail: nautilus
+                ? `${nautilus.list().length} hücre · ${nautilus.status()?.renderMode || "draw"}`
+                : "Nautilus bridge yok",
+            },
+          ]
+        : []),
     ],
     nautilusCells: nautilus?.list() ?? [],
     nautilusStatus: nautilus?.status() ?? null,
@@ -479,12 +527,67 @@ ipcMain.handle("irbis:get-ownship", () => nmea?.getState() ?? null);
 
 ipcMain.handle("irbis:get-ais", () => nmea?.getAis() ?? { targets: [], count: 0 });
 
-ipcMain.handle("irbis:sim-control", (_e, cmd) => {
-  if (!nmea?.controlSim) return { ok: false, error: "sim yok" };
-  return { ok: true, ...nmea.controlSim(cmd || {}) };
+ipcMain.handle("irbis:radar-status", () => radar?.getStatus?.() ?? null);
+ipcMain.handle("irbis:radar-overlay", (_e, on) => radar?.setOverlay?.(!!on) ?? null);
+ipcMain.handle("irbis:radar-channel", (_e, channel) => radar?.setChannel?.(channel) ?? null);
+ipcMain.handle("irbis:radar-transmit", async () => {
+  try {
+    const result = (await radar?.requestTransmit?.()) ?? { ok: false, error: "radar yok" };
+    log.info("radar transmit", {
+      ok: result.ok,
+      error: result.error || null,
+      result: result.result || null,
+      channel: result.channel || null,
+      state: result.state || null,
+    });
+    return result;
+  } catch (err) {
+    const error = err?.message || String(err);
+    log.error("radar transmit", error);
+    return { ok: false, error };
+  }
+});
+ipcMain.handle("irbis:radar-standby", async () => {
+  try {
+    const result = (await radar?.requestStandby?.()) ?? { ok: false, error: "radar yok" };
+    log.info("radar standby", {
+      ok: result.ok,
+      error: result.error || null,
+      result: result.result || null,
+      channel: result.channel || null,
+      state: result.state || null,
+    });
+    return result;
+  } catch (err) {
+    const error = err?.message || String(err);
+    log.error("radar standby", error);
+    return { ok: false, error };
+  }
+});
+ipcMain.handle("irbis:radar-setting", async (_e, kind, value) => {
+  try {
+    const result = (await radar?.requestSetting?.(kind, value)) ?? { ok: false, error: "radar yok" };
+    log.info("radar setting", {
+      kind,
+      value: value ?? null,
+      ok: result.ok,
+      error: result.error || null,
+      result: result.result || null,
+      channel: result.channel || null,
+      gain: result.gain ?? null,
+      gainAuto: result.gainAuto ?? null,
+    });
+    return result;
+  } catch (err) {
+    const error = err?.message || String(err);
+    log.error("radar setting", error);
+    return { ok: false, error };
+  }
 });
 
-ipcMain.handle("irbis:sim-status", () => nmea?.cruiseStatus?.() ?? { running: false });
+ipcMain.handle("irbis:sim-control", () => ({ ok: false, error: "sim kapalı" }));
+
+ipcMain.handle("irbis:sim-status", () => ({ running: false }));
 
 ipcMain.handle("irbis:camera-list", () => cameras?.snapshot() ?? { activeId: null, activeStream: "visible", cameras: [], count: 0 });
 

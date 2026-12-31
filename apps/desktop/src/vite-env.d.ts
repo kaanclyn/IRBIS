@@ -279,6 +279,14 @@ interface IrbisApi {
   onMapEngineChanged: (handler: (payload: unknown) => void) => () => void;
   getOwnShip: () => Promise<unknown>;
   getAis: () => Promise<unknown>;
+  radarStatus: () => Promise<unknown>;
+  radarOverlay: (on: boolean) => Promise<unknown>;
+  radarChannel: (channel: "A" | "B") => Promise<unknown>;
+  radarTransmit: () => Promise<{ ok?: boolean; error?: string; state?: string }>;
+  radarStandby: () => Promise<{ ok?: boolean; error?: string; state?: string }>;
+  radarSetting: (kind: string, value?: number) => Promise<{ ok?: boolean; error?: string; state?: string }>;
+  onRadar: (handler: (payload: unknown) => void) => () => void;
+  onRadarFrame: (handler: (payload: unknown) => void) => () => void;
   simControl: (cmd: {
     action: "start" | "stop" | "setSpeed" | "status" | "resume" | "restart";
     speedKn?: number;

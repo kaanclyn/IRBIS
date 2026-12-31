@@ -2,18 +2,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChartMap, type ChartFeatureHit } from "./chart/ChartMap";
 import { storeScheme, type ChartScheme } from "./chart/scheme";
 import { useOwnShip } from "./hooks/useOwnShip";
-import { useAis } from "./hooks/useAis";
+import { useRadar } from "./hooks/useRadar";
+import { useAis, type AisTarget } from "./hooks/useAis";
 import { useCameras } from "./hooks/useCameras";
 import type { MobPoint } from "./nav/types";
 import emblemUrl from "./assets/brand/irbis-emblem.png";
 import { AisShipIcon, RadarIcon, RadarIconAB, RadarIconInfo, RadarIconMarpa } from "./components/DockIcons";
 import { MarineTopbar, formatCoordParts } from "./components/MarineTopbar";
 import { SettingsPanel } from "./components/SettingsPanel";
+import { TargetInfoPanel } from "./components/TargetInfoPanel";
+import { formatRadarRange, nextHaloRange } from "./radar/haloRanges";
 import { CameraWall } from "./components/CameraWall";
 import { NautilusViewport } from "./components/NautilusViewport";
 import { PtzPad, type PtzDir } from "./components/PtzPad";
 import { loadCamLayout, saveCamLayout, type CamLayoutState } from "./camera/cameraLayout";
 import { getMapCatalog, hasElectronBridge, subscribeLiveNav } from "./runtime/bridge";
+import { SHOW_NAUTILUS_ENC } from "./runtime/versionFlags";
 
 function formatCoord(lat: number, lon: number): string {
   const p = formatCoordParts(lat, lon);
@@ -95,10 +99,12 @@ export function App() {
   const [camZoom, setCamZoom] = useState(1);
 
   const [aisOn, setAisOn] = useState(true);
+  const [aisInfo, setAisInfo] = useState(false);
+  const [selectedAis, setSelectedAis] = useState<AisTarget | null>(null);
   const [radarOn, setRadarOn] = useState(false);
   const [radarInfo, setRadarInfo] = useState(false);
   const [radarArpa, setRadarArpa] = useState(false);
-  const [radarLetter, setRadarLetter] = useState<RadarLetter>("A");
+  const [radarLetter, setRadarLetter] = useState<RadarLetter>("B");
   const [radarMenuOpen, setRadarMenuOpen] = useState(false);
   const [camAutoFocus, setCamAutoFocus] = useState(false);
   const [camIndex, setCamIndex] = useState(0);
@@ -114,6 +120,7 @@ export function App() {
 
   const own = useOwnShip();
   const ais = useAis();
+  const radar = useRadar();
   const cams = useCameras();
 
   const updateCamLayout = useCallback((next: CamLayoutState) => {
@@ -187,7 +194,7 @@ export function App() {
       nautilusCells?: Array<{ id: string }>;
     } | null) => {
       if (!c) return;
-      setMapEngine(c.engine === "nautilus" ? "nautilus" : "navionics");
+      setMapEngine(SHOW_NAUTILUS_ENC && c.engine === "nautilus" ? "nautilus" : "navionics");
       setNautilusCellId(c.nautilusCellId ?? c.nautilusCells?.[0]?.id ?? null);
     };
 
@@ -217,8 +224,13 @@ export function App() {
     document.documentElement.dataset.ui = "dark";
   }, []);
 
+  const cursorGate = useRef(0);
+  const pointerGate = useRef(0);
   const onMove = useCallback((info: { lat: number; lon: number; zoom: number }) => {
-    setCursor({ lat: info.lat, lon: info.lon, zoom: info.zoom });
+    const now = performance.now();
+    if (now - cursorGate.current < 120) return;
+    cursorGate.current = now;
+    setCursor(info);
   }, []);
 
   const onCursorMove = useCallback((info: { lat: number; lon: number } | null) => {
@@ -226,7 +238,10 @@ export function App() {
       setPointer(null);
       return;
     }
-    setPointer({ lat: info.lat, lon: info.lon });
+    const now = performance.now();
+    if (now - pointerGate.current < 80) return;
+    pointerGate.current = now;
+    setPointer(info);
   }, []);
 
   const onFeatureQuery = useCallback((hit: ChartFeatureHit | null) => {
@@ -245,6 +260,18 @@ export function App() {
   }, [cursor.lat, cursor.zoom]);
 
   const propRows = featureHit ? summarizeProps(featureHit.properties) : [];
+  const stepRadarRange = (dir: 1 | -1) => {
+    const current = radar.status?.rangeM ?? 50;
+    const next = nextHaloRange(current, dir);
+    if (Math.abs(next - current) < 1.5) {
+      setStatusNote(dir > 0 ? "Radar menzil 48 NM üst sınırında" : "Radar menzil 50 m alt sınırında");
+      return;
+    }
+    void window.irbis?.radarSetting?.("range", next).then((result) => {
+      setStatusNote(result?.ok ? `Radar menzil ${formatRadarRange(next)} istendi` : result?.error || "Menzil gönderilemedi");
+    });
+  };
+
   const centerOwnShip = () => {
     const lat = own.position?.lat;
     const lon = own.position?.lon;
@@ -325,14 +352,29 @@ export function App() {
       }
       case "radarInfo":
         setRadarInfo((v) => {
-          setStatusNote(!v ? "Radar bilgi katmanı açık" : "Radar bilgi kapalı");
-          return !v;
+          const next = !v;
+          const range = radar.status?.rangeM;
+          setStatusNote(
+            next
+              ? `Radar ${radarLetter} bilgi · ${radar.status?.state ?? "durum yok"}${range ? ` · ${Math.round(range)} m` : ""}`
+              : "Radar bilgi kapalı",
+          );
+          return next;
         });
         break;
       case "radarArpa":
         setRadarArpa((v) => {
-          setStatusNote(!v ? "ARPA katmanı açık" : "ARPA kapalı");
-          return !v;
+          const next = !v;
+          const reports = radar.status?.targetReports ?? 0;
+          const tracks = radar.status?.tracks?.length ?? 0;
+          setStatusNote(
+            next
+              ? tracks
+                ? `ARPA ${radarLetter} · ${tracks} iz`
+                : `ARPA ${radarLetter} · hedef raporu ${reports} · TTM yok`
+              : "ARPA kapalı",
+          );
+          return next;
         });
         break;
       case "camAutoFocus":
@@ -384,15 +426,41 @@ export function App() {
       case "aisOn": {
         const next = !aisOn;
         setAisOn(next);
+        setAisInfo(next);
+        if (!next) setSelectedAis(null);
         setStatusNote(next ? `AIS açık · ${ais.count} hedef` : "AIS kapalı");
         break;
       }
-      case "radarOn":
-        setRadarOn((v) => {
-          setStatusNote(!v ? `Radar ${radarLetter} · TX` : `Radar ${radarLetter} · STOP`);
-          return !v;
+      case "radarOn": {
+        const live = radar.status?.state === "transmit" || radar.status?.state === "warming";
+        if (live && !radarOn) {
+          setRadarOn(true);
+          void window.irbis?.radarOverlay?.(true);
+          setStatusNote(`Radar ${radarLetter} görüntü açık`);
+          break;
+        }
+        if (live || radarOn) {
+          setRadarOn(false);
+          void window.irbis?.radarOverlay?.(false);
+          void window.irbis?.radarStandby?.().then((result) => {
+            if (!result?.ok) setStatusNote(result?.error || "Radar standby gönderilemedi");
+            else setStatusNote(`Radar ${radarLetter} standby istendi`);
+          });
+          break;
+        }
+        setRadarOn(true);
+        void window.irbis?.radarOverlay?.(true);
+        void window.irbis?.radarTransmit?.().then((result) => {
+          if (!result?.ok) {
+            setRadarOn(false);
+            void window.irbis?.radarOverlay?.(false);
+            setStatusNote(result?.error || "Radar TX gönderilemedi");
+            return;
+          }
+          setStatusNote(`Radar ${radarLetter} TX istendi`);
         });
         break;
+      }
     }
   };
 
@@ -471,9 +539,29 @@ export function App() {
                 radarVisible={radarOn}
                 radarInfo={radarInfo}
                 radarArpa={radarArpa}
+                radarRangeM={radar.status?.rangeM ?? null}
+                radarTracks={radarArpa ? radar.status?.tracks ?? [] : []}
                 reloadToken={chartReload}
                 scheme={scheme}
                 onFeatureQuery={onFeatureQuery}
+                onAisSelect={(hit) => {
+                  if (!hit) {
+                    setSelectedAis(null);
+                    return;
+                  }
+                  setAisInfo(true);
+                  setSelectedAis({
+                    mmsi: hit.mmsi,
+                    name: hit.name,
+                    class: hit.class,
+                    lat: hit.lat,
+                    lon: hit.lon,
+                    sogKn: hit.sogKn ?? undefined,
+                    cogDeg: hit.cogDeg ?? undefined,
+                    headingDeg: hit.headingDeg ?? undefined,
+                    lost: hit.lost,
+                  });
+                }}
               />
             )}
             {mapIsPip ? (
@@ -532,6 +620,40 @@ export function App() {
               onHoldEnd={ptzHoldEnd}
               onHome={ptzHome}
             />
+          ) : null}
+
+          <TargetInfoPanel
+            radarOpen={radarInfo || radarArpa}
+            radarArpa={radarArpa}
+            radarLetter={radarLetter}
+            radar={radar.status}
+            aisOpen={aisInfo}
+            aisCount={ais.count}
+            aisTarget={
+              selectedAis
+                ? ais.targets.find((target) => target.mmsi === selectedAis.mmsi) ?? selectedAis
+                : null
+            }
+            onCloseRadar={() => {
+              setRadarInfo(false);
+              setRadarArpa(false);
+            }}
+            onCloseAis={() => {
+              setAisInfo(false);
+              setSelectedAis(null);
+            }}
+          />
+
+          {mapPrimary && radarOn ? (
+            <div className="radar-range-cluster no-drag" role="group" aria-label="Radar menzil">
+              <button type="button" aria-label="Radar menzil artır" onClick={() => stepRadarRange(1)}>
+                +
+              </button>
+              <span>{formatRadarRange(radar.status?.rangeM)}</span>
+              <button type="button" aria-label="Radar menzil azalt" onClick={() => stepRadarRange(-1)}>
+                −
+              </button>
+            </div>
           ) : null}
 
           {statusNote ? (
@@ -595,9 +717,19 @@ export function App() {
               <div className={`dock-radar${radarMenuOpen ? " open" : ""}`}>
                 <button
                   type="button"
-                  className={`dock-icon-btn dock-radar-tx${radarOn ? " active" : ""}`}
-                  title={radarOn ? `Radar ${radarLetter} · STOP` : `Radar ${radarLetter} · TX`}
-                  aria-label={radarOn ? "Radar stop" : "Radar transmit"}
+                  className={`dock-icon-btn dock-radar-tx${radarOn || radar.status?.state === "transmit" || radar.status?.state === "warming" ? " active" : ""}`}
+                  title={
+                    (radar.status?.state === "transmit" || radar.status?.state === "warming") && radarOn
+                      ? `Radar ${radarLetter} · STOP`
+                      : radar.status?.state === "transmit" || radar.status?.state === "warming"
+                        ? `Radar ${radarLetter} · görüntü`
+                        : `Radar ${radarLetter} · TX`
+                  }
+                  aria-label={
+                    (radar.status?.state === "transmit" || radar.status?.state === "warming") && radarOn
+                      ? "Radar stop"
+                      : "Radar transmit"
+                  }
                   onClick={() => runCtrl("radarOn")}
                 >
                   <RadarIcon />
@@ -621,6 +753,7 @@ export function App() {
                     tabIndex={radarMenuOpen ? 0 : -1}
                     onClick={() => {
                       const next = radarLetter === "A" ? "B" : "A";
+                      void window.irbis?.radarChannel?.(next);
                       setRadarLetter(next);
                       setStatusNote(`Radar kaynağı · ${next}`);
                     }}
@@ -674,6 +807,14 @@ export function App() {
             onClose={() => setPanelOpen(false)}
             onNote={setStatusNote}
             onMapEngineChange={() => setChartReload((n) => n + 1)}
+            radarStatus={radar.status}
+            navInfo={{
+              cursor: pointerParts,
+              pos: posParts,
+              hdg: own.metrics.hdg.missing ? "—" : `${own.metrics.hdg.value}${own.metrics.hdg.unit || "°"}`,
+              cog: own.metrics.cog.missing ? "—" : `${own.metrics.cog.value}${own.metrics.cog.unit || "°"}`,
+              sog: own.metrics.sog.missing ? "—" : `${own.metrics.sog.value} ${own.metrics.sog.unit || "kn"}`,
+            }}
           />
         ) : null}
       </div>

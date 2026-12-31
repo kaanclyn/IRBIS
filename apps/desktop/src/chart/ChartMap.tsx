@@ -11,6 +11,18 @@ import {
 } from "./scheme";
 import { resolveChartConfig } from "../runtime/bridge";
 
+export type AisSelectHit = {
+  mmsi: number;
+  name: string | null;
+  class: string | null;
+  lat: number;
+  lon: number;
+  sogKn: number | null;
+  cogDeg: number | null;
+  headingDeg: number | null;
+  lost: boolean;
+};
+
 export interface ChartConfig {
   baseUrl: string;
   pmtilesPath: string;
@@ -495,30 +507,6 @@ function ensureOwnShipIcon(map: Map) {
   if (data) map.addImage("ownship-arrow", data, { pixelRatio: 2 });
 }
 
-function aisPopupHtml(p: Record<string, unknown>): string {
-  const name = String(p.label || p.name || p.mmsi || "AIS");
-  const mmsi = p.mmsi != null ? String(p.mmsi) : "—";
-  const cls = p.class != null ? String(p.class) : "—";
-  const sog = p.sog != null && p.sog !== "" ? `${Number(p.sog).toFixed(1)} kn` : "—";
-  const cog = p.cog != null && p.cog !== "" ? `${Math.round(Number(p.cog))}°` : "—";
-  const hdg = p.heading != null && p.heading !== "" ? `${Math.round(Number(p.heading))}°` : "—";
-  const lost = Number(p.lost) === 1 ? " (kayıp)" : "";
-  const color = String(p.color || "#2eb8e6");
-  return `<div class="ais-popup">
-    <div class="ais-popup-head" style="border-color:${color}">
-      <span class="ais-popup-dot" style="background:${color}"></span>
-      <strong>${name}${lost}</strong>
-    </div>
-    <div class="ais-popup-grid">
-      <span>MMSI</span><b>${mmsi}</b>
-      <span>Sınıf</span><b>${cls}</b>
-      <span>SOG</span><b>${sog}</b>
-      <span>COG</span><b>${cog}</b>
-      <span>HDG</span><b>${hdg}</b>
-    </div>
-  </div>`;
-}
-
 function toAisFeatures(
   targets: Array<{
     mmsi: number;
@@ -578,9 +566,13 @@ export function ChartMap({
   radarVisible = false,
   radarInfo = false,
   radarArpa = false,
+  radarRangeM = null,
+  radarTracks = [],
+  radarFrame = null,
   reloadToken = 0,
   scheme = "day",
   onFeatureQuery,
+  onAisSelect,
   onMapClick,
   clickCapture = false,
 }: {
@@ -605,17 +597,34 @@ export function ChartMap({
   radarVisible?: boolean;
   radarInfo?: boolean;
   radarArpa?: boolean;
+  radarRangeM?: number | null;
+  radarTracks?: Array<{
+    number: string;
+    distanceNm: number | null;
+    bearingDeg: number | null;
+    bearingRef: "T" | "R" | null;
+  }>;
+  radarFrame?: {
+    width: number;
+    height: number;
+    rgba: string;
+    rangeM?: number;
+    coordinates: [[number, number], [number, number], [number, number], [number, number]];
+  } | null;
   reloadToken?: number;
   scheme?: ChartScheme;
   onFeatureQuery?: (hit: ChartFeatureHit | null) => void;
+  onAisSelect?: (hit: AisSelectHit | null) => void;
   onMapClick?: (ll: { lat: number; lon: number }) => void;
   /** When true, map clicks add waypoints instead of feature queries. */
   clickCapture?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const radarOverlayRef = useRef<HTMLCanvasElement | null>(null);
   const mapRef = useRef<Map | null>(null);
   const schemeRef = useRef(scheme);
   const onFeatureQueryRef = useRef(onFeatureQuery);
+  const onAisSelectRef = useRef(onAisSelect);
   const onMapClickRef = useRef(onMapClick);
   const onCursorMoveRef = useRef(onCursorMove);
   const clickCaptureRef = useRef(clickCapture);
@@ -623,7 +632,16 @@ export function ChartMap({
   const headingRef = useRef(headingDeg);
   const aisRef = useRef(aisTargets);
   const aisVisibleRef = useRef(aisVisible);
-  const aisPopupRef = useRef<maplibregl.Popup | null>(null);
+  const radarPpiCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const radarPaintRef = useRef<() => void>(() => {});
+  const radarDrawRef = useRef({
+    visible: radarVisible,
+    info: radarInfo,
+    rangeM: radarRangeM,
+    frame: radarFrame,
+    heading: headingDeg,
+    ship: ownShip,
+  });
   const [status, setStatus] = useState("Harita yükleniyor…");
   const [error, setError] = useState<string | null>(null);
   const cfgRef = useRef<ChartConfig | null>(null);
@@ -632,6 +650,33 @@ export function ChartMap({
   useEffect(() => {
     onFeatureQueryRef.current = onFeatureQuery;
   }, [onFeatureQuery]);
+
+  useEffect(() => {
+    onAisSelectRef.current = onAisSelect;
+  }, [onAisSelect]);
+
+  useEffect(() => {
+    radarDrawRef.current = {
+      ...radarDrawRef.current,
+      visible: radarVisible,
+      info: radarInfo,
+      rangeM: radarRangeM ?? radarDrawRef.current.frame?.rangeM ?? null,
+      frame: radarFrame ?? radarDrawRef.current.frame,
+      heading: headingDeg,
+      ship: ownShip,
+    };
+    radarPaintRef.current();
+  }, [radarVisible, radarInfo, radarRangeM, radarFrame, headingDeg, ownShip]);
+
+  useEffect(() => {
+    const off = window.irbis?.onRadarFrame?.((payload) => {
+      const frame = (payload as typeof radarFrame) ?? null;
+      radarDrawRef.current.frame = frame;
+      if (frame?.rangeM) radarDrawRef.current.rangeM = frame.rangeM;
+      radarPaintRef.current();
+    });
+    return () => off?.();
+  }, []);
 
   useEffect(() => {
     onCursorMoveRef.current = onCursorMove;
@@ -670,10 +715,7 @@ export function ChartMap({
         console.warn("[irbis ais] visibility", id, err);
       }
     }
-    if (!visible) {
-      aisPopupRef.current?.remove();
-      aisPopupRef.current = null;
-    }
+    if (!visible) onAisSelectRef.current?.(null);
   }
 
   function pushOverlays(map: Map, s: ChartScheme) {
@@ -788,7 +830,6 @@ export function ChartMap({
         map.on("click", (e) => {
           if (!map) return;
           if (clickCaptureRef.current) {
-            aisPopupRef.current?.remove();
             onMapClickRef.current?.({ lat: e.lngLat.lat, lon: e.lngLat.lng });
             return;
           }
@@ -806,22 +847,26 @@ export function ChartMap({
               g?.type === "Point" && g.coordinates
                 ? [g.coordinates[0], g.coordinates[1]]
                 : [e.lngLat.lng, e.lngLat.lat];
-            aisPopupRef.current?.remove();
-            aisPopupRef.current = new maplibregl.Popup({
-              closeButton: true,
-              closeOnClick: true,
-              offset: 18,
-              className: "ais-map-popup",
-              maxWidth: "260px",
-            })
-              .setLngLat(coords)
-              .setHTML(aisPopupHtml(props))
-              .addTo(map);
+            const num = (value: unknown) => {
+              const n = Number(value);
+              return Number.isFinite(n) ? n : null;
+            };
+            onAisSelectRef.current?.({
+              mmsi: Number(props.mmsi) || 0,
+              name: props.name ? String(props.name) : props.label ? String(props.label) : null,
+              class: props.class ? String(props.class) : null,
+              lat: coords[1],
+              lon: coords[0],
+              sogKn: num(props.sog),
+              cogDeg: num(props.cog),
+              headingDeg: num(props.heading),
+              lost: Number(props.lost) === 1,
+            });
             onFeatureQueryRef.current?.(null);
             return;
           }
 
-          aisPopupRef.current?.remove();
+          onAisSelectRef.current?.(null);
           const layers = chartQueryLayerIds(map);
           if (layers.length === 0) {
             onFeatureQueryRef.current?.(null);
@@ -961,29 +1006,206 @@ export function ChartMap({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !map.isStyleLoaded()) return;
-    ensureRadarLayers(map);
-    const show = radarVisible;
-    const setVis = (id: string, on: boolean) => {
-      if (!map.getLayer(id)) return;
-      map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
-    };
-    setVis("radar-ring", show);
-    setVis("radar-info", show && radarInfo);
-    setVis("radar-arpa", show && radarArpa);
-    if (!ownShip) return;
-    const src = map.getSource("radar") as maplibregl.GeoJSONSource | undefined;
-    src?.setData({
-      type: "FeatureCollection",
-      features: [
-        {
+    if (!map) return;
+    const paint = () => {
+      const live = mapRef.current;
+      if (!live || !live.isStyleLoaded()) return false;
+      ensureRadarLayers(live);
+      const setVis = (id: string, on: boolean) => {
+        if (!live.getLayer(id)) return;
+        live.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+      };
+      const rangeM = radarRangeM && radarRangeM > 0 ? radarRangeM : null;
+      setVis("radar-ring", false);
+      setVis("radar-info", false);
+      setVis("radar-arpa", radarArpa && (!!rangeM || radarTracks.length > 0));
+      setVis("radar-heading", false);
+      if (map.getLayer("radar-ppi")) map.setLayoutProperty("radar-ppi", "visibility", "none");
+      const src = live.getSource("radar") as maplibregl.GeoJSONSource | undefined;
+      if (!ownShip || !src) return true;
+      const features: Array<{
+        type: "Feature";
+        properties: { kind: string };
+        geometry:
+          | { type: "LineString"; coordinates: [number, number][] }
+          | { type: "Point"; coordinates: [number, number] };
+      }> = [];
+      if (rangeM) {
+        for (const fraction of [0.25, 0.5, 0.75, 1]) {
+          features.push({
+            type: "Feature",
+            properties: { kind: fraction === 1 ? "range" : "ring" },
+            geometry: { type: "LineString", coordinates: ringCoordinates(ownShip.lat, ownShip.lon, rangeM * fraction) },
+          });
+        }
+      }
+      if (headingDeg != null && rangeM) {
+        features.push({
           type: "Feature",
-          properties: {},
-          geometry: { type: "Point", coordinates: [ownShip.lon, ownShip.lat] },
-        },
-      ],
-    });
-  }, [radarVisible, radarInfo, radarArpa, ownShip, scheme]);
+          properties: { kind: "heading" },
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [ownShip.lon, ownShip.lat],
+              destinationPoint(ownShip.lat, ownShip.lon, headingDeg, rangeM),
+            ],
+          },
+        });
+      }
+      if (radarArpa) {
+        for (const track of radarTracks) {
+          if (track.distanceNm == null || track.bearingDeg == null) continue;
+          const trueBearing =
+            track.bearingRef === "R" && headingDeg != null
+              ? (track.bearingDeg + headingDeg) % 360
+              : track.bearingRef === "T"
+                ? track.bearingDeg
+                : null;
+          if (trueBearing == null) continue;
+          features.push({
+            type: "Feature",
+            properties: { kind: "arpa" },
+            geometry: {
+              type: "Point",
+              coordinates: destinationPoint(ownShip.lat, ownShip.lon, trueBearing, track.distanceNm * 1852),
+            },
+          });
+        }
+      }
+      src.setData({ type: "FeatureCollection", features });
+      return true;
+    };
+    if (paint()) return;
+    let tries = 0;
+    const id = window.setInterval(() => {
+      tries += 1;
+      if (paint() || tries > 40) window.clearInterval(id);
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [radarVisible, radarInfo, radarArpa, radarRangeM, radarTracks, ownShip, headingDeg, scheme]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const overlay = radarOverlayRef.current;
+    if (!map || !overlay) return;
+
+    let paintedFrame: typeof radarFrame = null;
+    let raf = 0;
+
+    const rebuildPpi = () => {
+      const frame = radarDrawRef.current.frame;
+      if (!frame || !radarDrawRef.current.visible) {
+        radarPpiCanvasRef.current = null;
+        paintedFrame = null;
+        return;
+      }
+      if (paintedFrame === frame && radarPpiCanvasRef.current) return;
+      const canvas = radarPpiCanvasRef.current ?? document.createElement("canvas");
+      canvas.width = frame.width;
+      canvas.height = frame.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      const raw = Uint8ClampedArray.from(atob(frame.rgba), (c) => c.charCodeAt(0));
+      ctx.putImageData(new ImageData(raw, frame.width, frame.height), 0, 0);
+      radarPpiCanvasRef.current = canvas;
+      paintedFrame = frame;
+    };
+
+    const draw = () => {
+      const live = mapRef.current;
+      const canvas = radarOverlayRef.current;
+      if (!live || !canvas) return;
+      if (live.getLayer("radar-ppi")) live.setLayoutProperty("radar-ppi", "visibility", "none");
+      const parent = canvas.parentElement;
+      const width = parent?.clientWidth || live.getCanvas().clientWidth;
+      const height = parent?.clientHeight || live.getCanvas().clientHeight;
+      const dpr = window.devicePixelRatio || 1;
+      const pixelW = Math.max(1, Math.round(width * dpr));
+      const pixelH = Math.max(1, Math.round(height * dpr));
+      if (canvas.width !== pixelW || canvas.height !== pixelH) {
+        canvas.width = pixelW;
+        canvas.height = pixelH;
+        canvas.style.width = `${width}px`;
+        canvas.style.height = `${height}px`;
+      }
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      const state = radarDrawRef.current;
+      const rangeM = state.rangeM ?? state.frame?.rangeM ?? null;
+      if (!state.visible || !state.ship || !rangeM) return;
+      const center = live.project([state.ship.lon, state.ship.lat]);
+      const north = destinationPoint(state.ship.lat, state.ship.lon, 0, rangeM);
+      const edge = live.project(north);
+      const geoRadius = Math.hypot(edge.x - center.x, edge.y - center.y);
+      const radius = Number.isFinite(geoRadius) ? geoRadius : 0;
+      if (radius < 0.75) return;
+      for (const id of ["radar-ring", "radar-info", "radar-heading"]) {
+        if (live.getLayer(id)) live.setLayoutProperty(id, "visibility", "none");
+      }
+      ctx.save();
+      ctx.translate(center.x, center.y);
+      ctx.rotate((-live.getBearing() * Math.PI) / 180);
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(2, 8, 16, 0.42)";
+      ctx.fill();
+      if (radarPpiCanvasRef.current) {
+        ctx.globalAlpha = 0.92;
+        ctx.drawImage(radarPpiCanvasRef.current, -radius, -radius, radius * 2, radius * 2);
+        ctx.globalAlpha = 1;
+      }
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(34, 197, 94, 0.95)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      if (state.info || radius >= 28) {
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.9)";
+        ctx.lineWidth = 1.3;
+        for (const fraction of [0.25, 0.5, 0.75]) {
+          ctx.beginPath();
+          ctx.arc(0, 0, radius * fraction, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      if (state.heading != null) {
+        const rad = (state.heading * Math.PI) / 180;
+        ctx.strokeStyle = "rgba(250, 204, 21, 0.95)";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.sin(rad) * radius, -Math.cos(rad) * radius);
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+
+    const paint = () => {
+      rebuildPpi();
+      draw();
+    };
+    const schedule = () => {
+      if (raf) return;
+      raf = window.requestAnimationFrame(() => {
+        raf = 0;
+        paint();
+      });
+    };
+    radarPaintRef.current = schedule;
+    paint();
+    map.on("move", schedule);
+    map.on("zoom", schedule);
+    map.on("resize", schedule);
+    return () => {
+      radarPaintRef.current = () => {};
+      if (raf) window.cancelAnimationFrame(raf);
+      map.off("move", schedule);
+      map.off("zoom", schedule);
+      map.off("resize", schedule);
+    };
+  }, [scheme, status, reloadToken]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -1000,9 +1222,25 @@ export function ChartMap({
   return (
     <div className={`chart-map-root scheme-${scheme}`}>
       <div ref={containerRef} className="chart-map-canvas" />
+      <canvas ref={radarOverlayRef} className="chart-radar-overlay" aria-hidden="true" />
       {error ? <div className="chart-watermark chart-watermark-error">Hata: {error}</div> : null}
     </div>
   );
+}
+
+function destinationPoint(lat: number, lon: number, bearingDeg: number, distanceM: number): [number, number] {
+  const brg = (bearingDeg * Math.PI) / 180;
+  const dLat = (distanceM * Math.cos(brg)) / 111320;
+  const dLon = (distanceM * Math.sin(brg)) / (111320 * Math.cos((lat * Math.PI) / 180));
+  return [lon + dLon, lat + dLat];
+}
+
+function ringCoordinates(lat: number, lon: number, radiusM: number): [number, number][] {
+  const points: [number, number][] = [];
+  for (let i = 0; i <= 72; i += 1) {
+    points.push(destinationPoint(lat, lon, (i / 72) * 360, radiusM));
+  }
+  return points;
 }
 
 function ensureRadarLayers(map: Map) {
@@ -1015,29 +1253,39 @@ function ensureRadarLayers(map: Map) {
   if (!map.getLayer("radar-ring")) {
     map.addLayer({
       id: "radar-ring",
-      type: "circle",
+      type: "line",
       source: "radar",
+      filter: ["==", ["get", "kind"], "range"],
       layout: { visibility: "none" },
       paint: {
-        "circle-radius": 90,
-        "circle-color": "rgba(34, 197, 94, 0.08)",
-        "circle-stroke-width": 2,
-        "circle-stroke-color": "rgba(34, 197, 94, 0.65)",
-        "circle-pitch-alignment": "map",
+        "line-color": "rgba(34, 197, 94, 0.9)",
+        "line-width": 2,
       },
     });
   }
   if (!map.getLayer("radar-info")) {
     map.addLayer({
       id: "radar-info",
-      type: "circle",
+      type: "line",
       source: "radar",
+      filter: ["in", ["get", "kind"], ["literal", ["ring", "range"]]],
       layout: { visibility: "none" },
       paint: {
-        "circle-radius": 55,
-        "circle-color": "rgba(56, 189, 248, 0.06)",
-        "circle-stroke-width": 1.5,
-        "circle-stroke-color": "rgba(56, 189, 248, 0.7)",
+        "line-color": "rgba(56, 189, 248, 0.9)",
+        "line-width": 1.4,
+      },
+    });
+  }
+  if (!map.getLayer("radar-heading")) {
+    map.addLayer({
+      id: "radar-heading",
+      type: "line",
+      source: "radar",
+      filter: ["==", ["get", "kind"], "heading"],
+      layout: { visibility: "none" },
+      paint: {
+        "line-color": "rgba(250, 204, 21, 0.95)",
+        "line-width": 1.6,
       },
     });
   }
@@ -1046,12 +1294,13 @@ function ensureRadarLayers(map: Map) {
       id: "radar-arpa",
       type: "circle",
       source: "radar",
+      filter: ["==", ["get", "kind"], "arpa"],
       layout: { visibility: "none" },
       paint: {
-        "circle-radius": 28,
-        "circle-color": "rgba(251, 146, 60, 0.12)",
+        "circle-radius": 6,
+        "circle-color": "rgba(251, 146, 60, 0.95)",
         "circle-stroke-width": 2,
-        "circle-stroke-color": "rgba(251, 146, 60, 0.85)",
+        "circle-stroke-color": "#fff7ed",
       },
     });
   }

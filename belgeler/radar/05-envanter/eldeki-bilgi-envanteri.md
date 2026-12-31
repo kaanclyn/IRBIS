@@ -804,3 +804,14 @@ Dış okuma, kod kopyalamadan:
 ## 18. Sonraki iş, henüz başlanmadı
 
 Bu belge yazıldığı anda radar kodu değiştirilmedi. Master plana göre ilk uygulama işi P0’dır: IRBIS içine pasif radar adaptörü, PCAP replay, A/B durum ayrımı ve kayıt. Canlı Transmit bu adımdan sonra, operatör izniyle gelir.
+
+## 19. Ek bulgu — 31 Aralık 2026
+
+Bu bölüm önceki envanter satırlarını silmez.
+
+- 31 Ekim v7 kaydı ve 31 Aralık canlı sorgusu, HALO24 `01 B2` beacon’ında iki tarayıcı adresi gösterir.
+- Belgedeki B kanalı: görüntü `236.6.7.8:6678`, rapor `236.6.7.9:6679`, kontrol `236.6.7.10:6680`, hedef raporu `236.6.7.19:6689`.
+- Belgedeki A kanalı: görüntü `236.6.7.13:6001`, rapor `236.6.7.13:6003`, kontrol `236.6.7.14:6002`, hedef raporu `236.6.7.13:6006`.
+- `6001` spoke akışı, A standby iken görülmedi. A Transmit kabulü ayrıca izlenir.
+- Saha notundaki `6679 = A kanalı` etiketi, sonraki kayıtlardaki B raporu etiketiyle birlikte okunur. Sonraki kayıtlar `6679` portunu B raporu olarak kullanır.
+- IRBIS ikinci istasyondur. Açılışta TX, kapanışta Standby, NKOE ve keepalive yayını yoktur.

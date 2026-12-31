@@ -9,6 +9,7 @@ Kurulum paketleri ve S-63 üretici anahtarı `vendor/` altındadır.
 | `nautilus/handoff/` | Nautilus devir notları |
 | `nautilus/tile-motoru/` | Tile, zoom ve renderer kararları |
 | `nautilus/olcum/` | Checklist, benchmark, akıcılık karşılaştırması |
+| `nmea/01-onayli/` | Onaylı NSS/MPU TCP NMEA 0183 uygulama belgesi |
 | `radar/01-onayli/` | Onaylı HALO24 NSS/MPU entegrasyon belgesi |
 | `radar/02-saha/` | 27–28 Ekim hedef ve ZoneTrack kanıtı |
 | `radar/03-ayarlar/` | 31 Ekim v7 ayar doğrulaması |
@@ -28,8 +29,9 @@ Kurulum paketleri ve S-63 üretici anahtarı `vendor/` altındadır.
 ## Okuma sırası
 
 1. Radar için: [`radar/01-onayli/01-nss-mpu-entegrasyon.md`](radar/01-onayli/01-nss-mpu-entegrasyon.md)
-2. Nautilus için: [`nautilus/handoff/01-handoff-guncel.md`](nautilus/handoff/01-handoff-guncel.md)
-3. Ürün için: [`urun/yol-haritasi.md`](urun/yol-haritasi.md)
+2. NMEA için: [`nmea/01-onayli/01-nss-tcp-nmea0183.md`](nmea/01-onayli/01-nss-tcp-nmea0183.md)
+3. Nautilus için: [`nautilus/handoff/01-handoff-guncel.md`](nautilus/handoff/01-handoff-guncel.md)
+4. Ürün için: [`urun/yol-haritasi.md`](urun/yol-haritasi.md)
 
 ## vendor
 

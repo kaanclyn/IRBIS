@@ -21,6 +21,7 @@ IRBIS/
 ├── belgeler/           # doküman, plan, marka, saha kaydı
 │   ├── urun/
 │   ├── nautilus/
+│   ├── nmea/
 │   ├── radar/
 │   ├── sevencs/
 │   ├── harita/
@@ -39,6 +40,7 @@ IRBIS/
 
 - Belgeler: [`belgeler/README.md`](belgeler/README.md)
 - Radar: [`belgeler/radar/01-onayli/01-nss-mpu-entegrasyon.md`](belgeler/radar/01-onayli/01-nss-mpu-entegrasyon.md)
+- NMEA: [`belgeler/nmea/01-onayli/01-nss-tcp-nmea0183.md`](belgeler/nmea/01-onayli/01-nss-tcp-nmea0183.md)
 - Nautilus: [`belgeler/nautilus/handoff/01-handoff-guncel.md`](belgeler/nautilus/handoff/01-handoff-guncel.md)
 - Ürün: [`belgeler/urun/yol-haritasi.md`](belgeler/urun/yol-haritasi.md)
 

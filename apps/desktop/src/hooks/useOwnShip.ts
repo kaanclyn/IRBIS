@@ -26,7 +26,7 @@ export function useOwnShip() {
   }, []);
 
   const now = Date.now();
-  const mode = state?.mode ?? "simulation";
+  const mode = state?.mode ?? "waiting";
 
   const sogAge = channelAgeMs(state?.sogKn, now);
   const depthAge = channelAgeMs(state?.depthM, now);
@@ -49,7 +49,9 @@ export function useOwnShip() {
     } satisfies DisplayMetric,
     // Prefer true COG; never substitute heading
     cog: {
-      value: state?.cogDegTrue ? String(Math.round(state.cogDegTrue.value)) : "--",
+      value: state?.cogDegTrue && Number.isFinite(state.cogDegTrue.value)
+        ? String(Math.round(state.cogDegTrue.value))
+        : "--",
       unit: "°T",
       stale: cogAge > STALE_MS.cog,
       missing: !state?.cogDegTrue,

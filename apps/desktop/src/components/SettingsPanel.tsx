@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { useCameras } from "../hooks/useCameras";
 import type { CamLayout, CamLayoutState, CamSlot } from "../camera/cameraLayout";
 import { CAM_DRAG_MIME } from "../camera/cameraLayout";
+import { SHOW_NAUTILUS_ENC } from "../runtime/versionFlags";
 import { CamDragChip } from "./CameraWall";
 import {
   getMapCatalog,
@@ -35,6 +36,8 @@ export function SettingsPanel({
   onClose,
   onNote,
   onMapEngineChange,
+  radarStatus,
+  navInfo,
 }: {
   cams: Cams;
   camLayout: CamLayoutState;
@@ -42,6 +45,25 @@ export function SettingsPanel({
   onClose: () => void;
   onNote: (msg: string) => void;
   onMapEngineChange?: () => void;
+  navInfo?: {
+    cursor: { lat: string; lon: string } | null;
+    pos: { lat: string; lon: string } | null;
+    hdg: string;
+    cog: string;
+    sog: string;
+  };
+  radarStatus?: {
+    channel: "A" | "B";
+    state: string;
+    rangeM: number | null;
+    gain: number | null;
+    gainAuto?: number | null;
+    sea: number | null;
+    rain: number | null;
+    mode: number | null;
+    controllerFresh?: boolean;
+    tracks?: Array<{ number: string; distanceNm: number | null; bearingDeg: number | null; status: string }>;
+  } | null;
 }) {
   const [tab, setTab] = useState<SettingsTab>("seyir");
   const [host, setHost] = useState("");
@@ -57,6 +79,7 @@ export function SettingsPanel({
     ReturnType<NonNullable<Window["irbis"]>["getMapCatalog"]>
   > | null>(null);
   const [mapBusy, setMapBusy] = useState(false);
+  const [gainDraft, setGainDraft] = useState(radarStatus?.gain ?? 0);
 
   const refreshCatalog = () => {
     void getMapCatalog()
@@ -67,6 +90,10 @@ export function SettingsPanel({
   useEffect(() => {
     refreshCatalog();
   }, []);
+
+  useEffect(() => {
+    if (radarStatus?.gain != null) setGainDraft(radarStatus.gain);
+  }, [radarStatus?.gain]);
 
   const pickEngine = (engine: MapEngine) => {
     setMapBusy(true);
@@ -166,85 +193,110 @@ export function SettingsPanel({
           <div className="settings-pane settings-cam">
             <section className="settings-card settings-card-tight">
               <div className="settings-card-head">
-                <span>Harita kaynağı</span>
-                <em>{mapBusy ? "…" : mapCatalog?.engine ?? "—"}</em>
+                <span>Seyir</span>
               </div>
-              <div className="map-engine-picks">
-                {(mapCatalog?.sources ?? [
-                  { id: "navionics", label: "Navionics", available: false, detail: "yükleniyor" },
-                  { id: "nautilus", label: "Nautilus ENC", available: false, detail: "yükleniyor" },
-                ]).map((src) => (
-                  <button
-                    key={src.id}
-                    type="button"
-                    className={`map-engine-pick${mapCatalog?.engine === src.id ? " active" : ""}`}
-                    disabled={!src.available || mapBusy}
-                    onClick={() => pickEngine(src.id as MapEngine)}
-                    aria-pressed={mapCatalog?.engine === src.id}
-                  >
-                    <strong>{src.label}</strong>
-                    <small>{src.detail}</small>
-                  </button>
-                ))}
-              </div>
-              <p className="settings-muted tight">
-                Navionics = offline karo. Nautilus = kalıcı C++ renderer (SetViewPort + Draw);
-                disk tile cache yok.
-              </p>
+              <dl className="settings-nav-table">
+                <div>
+                  <dt>İmleç</dt>
+                  <dd>{navInfo?.cursor ? `${navInfo.cursor.lat}  ${navInfo.cursor.lon}` : "—"}</dd>
+                </div>
+                <div>
+                  <dt>POS</dt>
+                  <dd>{navInfo?.pos ? `${navInfo.pos.lat}  ${navInfo.pos.lon}` : "—"}</dd>
+                </div>
+                <div>
+                  <dt>HDG</dt>
+                  <dd>{navInfo?.hdg ?? "—"}</dd>
+                </div>
+                <div>
+                  <dt>COG</dt>
+                  <dd>{navInfo?.cog ?? "—"}</dd>
+                </div>
+                <div>
+                  <dt>SOG</dt>
+                  <dd>{navInfo?.sog ?? "—"}</dd>
+                </div>
+              </dl>
             </section>
+
+            {SHOW_NAUTILUS_ENC ? (
+              <>
+                <section className="settings-card settings-card-tight">
+                  <div className="settings-card-head">
+                    <span>Harita kaynağı</span>
+                    <em>{mapBusy ? "…" : mapCatalog?.engine ?? "—"}</em>
+                  </div>
+                  <div className="map-engine-picks">
+                    {(mapCatalog?.sources ?? [
+                      { id: "navionics", label: "IRBIS base harita", available: false, detail: "yükleniyor" },
+                      { id: "nautilus", label: "Nautilus ENC", available: false, detail: "yükleniyor" },
+                    ]).map((src) => (
+                      <button
+                        key={src.id}
+                        type="button"
+                        className={`map-engine-pick${mapCatalog?.engine === src.id ? " active" : ""}`}
+                        disabled={!src.available || mapBusy}
+                        onClick={() => pickEngine(src.id as MapEngine)}
+                        aria-pressed={mapCatalog?.engine === src.id}
+                      >
+                        <strong>{src.label}</strong>
+                        <small>{src.detail}</small>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="settings-card settings-card-tight">
+                  <div className="settings-card-head">
+                    <span>Nautilus ENC listesi</span>
+                    <em>{mapCatalog?.nautilusCells?.length ?? 0}</em>
+                  </div>
+                  {(mapCatalog?.nautilusCells?.length ?? 0) === 0 ? (
+                    <p className="settings-muted tight">SDK testdata hücre yok / bridge kapalı.</p>
+                  ) : (
+                    <ul className="map-cell-list">
+                      {mapCatalog!.nautilusCells.map((c) => (
+                        <li key={c.id}>
+                          <button
+                            type="button"
+                            className={`map-cell-row${mapCatalog?.nautilusCellId === c.id ? " active" : ""}`}
+                            disabled={mapBusy}
+                            onClick={() => pickCell(c.id)}
+                          >
+                            <strong>{c.id}</strong>
+                            <small>{c.source}</small>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <button
+                    type="button"
+                    className="settings-btn ghost settings-btn-block"
+                    disabled={mapBusy}
+                    onClick={() => {
+                      setMapBusy(true);
+                      void nautilusRescan()
+                        .then(() => {
+                          refreshCatalog();
+                          onNote("Nautilus hücreler tarandı");
+                        })
+                        .catch((e: { message?: string }) => onNote(String(e?.message || e)))
+                        .finally(() => setMapBusy(false));
+                    }}
+                  >
+                    ENC listesini yenile
+                  </button>
+                </section>
+              </>
+            ) : null}
 
             <section className="settings-card settings-card-tight">
               <div className="settings-card-head">
-                <span>Nautilus ENC listesi</span>
-                <em>{mapCatalog?.nautilusCells?.length ?? 0}</em>
+                <span>IRBIS base harita</span>
+                <em>~{mapCatalog?.navionics?.cache?.count ?? "?"} karo</em>
               </div>
-              {(mapCatalog?.nautilusCells?.length ?? 0) === 0 ? (
-                <p className="settings-muted tight">SDK testdata hücre yok / bridge kapalı.</p>
-              ) : (
-                <ul className="map-cell-list">
-                  {mapCatalog!.nautilusCells.map((c) => (
-                    <li key={c.id}>
-                      <button
-                        type="button"
-                        className={`map-cell-row${mapCatalog?.nautilusCellId === c.id ? " active" : ""}`}
-                        disabled={mapBusy}
-                        onClick={() => pickCell(c.id)}
-                      >
-                        <strong>{c.id}</strong>
-                        <small>{c.source}</small>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <button
-                type="button"
-                className="settings-btn ghost settings-btn-block"
-                disabled={mapBusy}
-                onClick={() => {
-                  setMapBusy(true);
-                  void nautilusRescan()
-                    .then(() => {
-                      refreshCatalog();
-                      onNote("Nautilus hücreler tarandı");
-                    })
-                    .catch((e: { message?: string }) => onNote(String(e?.message || e)))
-                    .finally(() => setMapBusy(false));
-                }}
-              >
-                ENC listesini yenile
-              </button>
             </section>
-
-            {mapCatalog?.navionics ? (
-              <section className="settings-card settings-card-tight">
-                <div className="settings-card-head">
-                  <span>Navionics</span>
-                  <em>~{mapCatalog.navionics.cache?.count ?? "?"} karo</em>
-                </div>
-                <p className="settings-muted tight">{mapCatalog.navionics.cacheDir}</p>
-              </section>
-            ) : null}
           </div>
         ) : null}
 
@@ -436,9 +488,66 @@ export function SettingsPanel({
         ) : null}
 
         {tab === "radar" ? (
-          <div className="settings-pane settings-pane-empty">
-            <p className="settings-empty-title">Radar</p>
-            <p className="settings-empty-hint">Radar kaynağı, ARPA ve katman ayarları burada olacak.</p>
+          <div className="settings-pane settings-cam">
+            <section className="settings-card settings-card-tight">
+              <div className="settings-card-head">
+                <strong>Radar {radarStatus?.channel ?? "—"}</strong>
+              </div>
+              <p className="settings-muted tight">
+                {radarStatus?.state ?? "rapor yok"}
+                {radarStatus?.rangeM != null ? ` · ${Math.round(radarStatus.rangeM)} m` : ""}
+                {radarStatus?.controllerFresh ? " · kontrolcü var" : " · kontrolcü yok"}
+              </p>
+              <p className="settings-muted tight">
+                Gain {radarStatus?.gain ?? "—"}
+                {radarStatus?.gainAuto ? " · oto" : ""} · Sea {radarStatus?.sea ?? "—"} · Rain {radarStatus?.rain ?? "—"} · Mod {radarStatus?.mode ?? "—"}
+              </p>
+              <label className="settings-gain">
+                <span>Gain {gainDraft}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={255}
+                  step={1}
+                  value={gainDraft}
+                  onChange={(e) => setGainDraft(Number(e.target.value))}
+                  onPointerUp={() => {
+                    void window.irbis?.radarSetting?.("gain", gainDraft).then((result) => {
+                      onNote(result?.ok ? `Radar gain ${gainDraft} istendi` : result?.error || "Gain gönderilemedi");
+                    });
+                  }}
+                />
+              </label>
+              <p className="settings-muted tight">İz {radarStatus?.tracks?.length ?? 0}</p>
+              <p className="settings-muted tight">Menzil kademeleri 50 m ile 48 NM arasındadır.</p>
+              <div className="settings-card-head">
+                {[50, 75, 100].map((metres) => (
+                  <button
+                    key={metres}
+                    type="button"
+                    className="settings-btn ghost"
+                    onClick={() => {
+                      void window.irbis?.radarSetting?.("range", metres).then((result) => {
+                        onNote(result?.ok ? `Radar menzil ${metres} m istendi` : result?.error || "Menzil gönderilemedi");
+                      });
+                    }}
+                  >
+                    {metres} m
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="settings-btn ghost settings-btn-block"
+                onClick={() => {
+                  void window.irbis?.radarSetting?.("gain_auto").then((result) => {
+                    onNote(result?.ok ? "Radar gain auto istendi" : result?.error || "Gain gönderilemedi");
+                  });
+                }}
+              >
+                Gain auto
+              </button>
+            </section>
           </div>
         ) : null}
 

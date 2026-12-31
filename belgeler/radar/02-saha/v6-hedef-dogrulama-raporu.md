@@ -66,3 +66,7 @@ Her iki denemede yaklaşık 10 saniye sonra **NSS kaynaklı** `02 D1` paketi, ra
 **Kapanmamış alt hedefler:** Radarın kalıcı hedefi takip edebilmesi, gerçek hedefin mesafe/açı/hız/CPA/TCPA çıktısını almak, bağımsız NMEA/heading/GNSS kaynağını PC üzerinden radara sağlamak, NSS'siz tek cihaz mimarisini doğrulamak. Sonraki üretim tasarımında gözlemlenebilir hedef durumu, kimlik yönetimi, hata/timeout yönetimi ve serbest bırakma (`02 D1`) için emniyetli kontrol yapılmalı.
 
 **Sonuç:** `01 D1` kontrol paketi formatı ve radarın hedef durumu tepkisi **yüksek güvenle doğrulandı**. Ancak “NSS bütünüyle gereksiz” veya “kararlı MARPA çözülmüş” iddiaları bu test verilerinden çıkarılamaz.
+
+## Ek bulgu — 31 Aralık 2026
+
+Bu raporun B hedef kanalı `236.6.7.19:6689` ve A eş akışı `236.6.7.13:6006` ayrımı geçerlidir. 31 Aralık beacon’ı aynı eşleşmeyi taşır. `05 D4` bayt 8, bu ek notta da takip başarısı sayılmaz. Kararlı iz için TTM veya eşdeğer sayısal çıktı gerekir.

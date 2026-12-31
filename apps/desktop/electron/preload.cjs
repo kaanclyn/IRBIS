@@ -25,6 +25,22 @@ contextBridge.exposeInMainWorld("irbis", {
   },
   getOwnShip: () => ipcRenderer.invoke("irbis:get-ownship"),
   getAis: () => ipcRenderer.invoke("irbis:get-ais"),
+  radarStatus: () => ipcRenderer.invoke("irbis:radar-status"),
+  radarOverlay: (on) => ipcRenderer.invoke("irbis:radar-overlay", on),
+  radarChannel: (channel) => ipcRenderer.invoke("irbis:radar-channel", channel),
+  radarTransmit: () => ipcRenderer.invoke("irbis:radar-transmit"),
+  radarStandby: () => ipcRenderer.invoke("irbis:radar-standby"),
+  radarSetting: (kind, value) => ipcRenderer.invoke("irbis:radar-setting", kind, value),
+  onRadar: (handler) => {
+    const listener = (_event, payload) => handler(payload);
+    ipcRenderer.on("irbis:radar", listener);
+    return () => ipcRenderer.removeListener("irbis:radar", listener);
+  },
+  onRadarFrame: (handler) => {
+    const listener = (_event, payload) => handler(payload);
+    ipcRenderer.on("irbis:radar-frame", listener);
+    return () => ipcRenderer.removeListener("irbis:radar-frame", listener);
+  },
   simControl: (cmd) => ipcRenderer.invoke("irbis:sim-control", cmd),
   simStatus: () => ipcRenderer.invoke("irbis:sim-status"),
   windowMinimize: () => ipcRenderer.invoke("irbis:window-minimize"),

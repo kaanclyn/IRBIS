@@ -81,3 +81,9 @@ Bitiş: **mode 5 Weather; sea-state 2; gain auto, raw 128; interference 0; noise
 7. `IRBIS Radar Settings` modülünde `Gain`, `Sea`, `Rain`, `Noise`, `Interference`, `Target Expansion`, `Doppler`, `Sea State`, `Radar Mode` kontrollerini gerçek cihaz durumuyla iki yönlü senkronize et. Üretim kullanımı için sahada doğrulama ve güvenli durum kuralları koy.
 
 **Güven:** Gain, Rain, Manuel Sea, Noise Off, Interference Off, Expansion Off, Doppler, Sea State 2, Harbor, Weather ve TX/Standby için **yüksek** (doğrudan radar yanıtı). Önceden aynı değerdeki `On` aşamaları için doğrudan bir geçiş kanıtı yok. Tüm ayarların orijinale döndüğü iddiası **yanlış**.
+
+## Ek bulgu — 31 Aralık 2026
+
+Bu raporun B kanalı sonuçları durur. Aynı v7 kaydında A `01 C4` değerlerinin tamamı Standby `1` kaldı. PC ayar ve TX paketleri `236.6.7.10:6680` üzerindeydi. `236.6.7.14:6002` üzerinde NSS periyodik kontrol paketleri vardı; bu kayıtta oraya TX yazılmadı.
+
+31 Aralık beacon’ı A kontrol adresini `6002`, A görüntü adresini `6001`, A raporunu `6003` olarak verir. A kanalı ayar kabulü bu v7 tablosunun yerine geçmez. `02 C4` sea-auto ile `08 C4` auto-sea alanları ayrı okunur. Radar kaynak IP’si `192.168.1.*` önekine bağlanmaz.

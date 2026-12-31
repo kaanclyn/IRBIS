@@ -308,3 +308,11 @@ Tek cihaz, tek radar menzili, kararlı GPS/heading ve emniyetli test düzeneği 
 ### Son söz
 
 **Radarın ZoneTrack kontrol mesajı paket seviyesinde büyük ölçüde çözüldü.** `14 D1` yapılandırma, `01 D4` geri bildirim hattı ve `01 D1` Watch Target adayı, bağımsız Windows/Node uygulaması için somut başlangıç noktalarıdır. MFD'yi tamamen kaldırabilmek için özellikle heading/navigation yayınını ve tracking çıktısını NSS olmadan çalıştırmayı deneysel olarak kanıtlamak gerekir.
+
+## 12. Ek bulgu — 31 Aralık 2026
+
+Bu bölüm yukarıdaki 27 Ekim gözlemlerini silmez.
+
+Bölüm 2 tablosunda `236.6.7.9:6679` satırı “Radar status/report, A kanalı” diye yazılmıştır. Sonraki v6 ve v7 kayıtları ile onaylı entegrasyon belgesi aynı portu B raporu olarak kullanır. A durum raporları `236.6.7.13:6003` üzerindedir. 31 Aralık beacon’ı A görüntüsünü `236.6.7.13:6001`, A kontrolünü `236.6.7.14:6002` olarak verir. Hedef adındaki `Halo24-640 A` yazısı ağ kanalı değildir.
+
+`01 D4` bölge raporu ve `$RATTM` çıktısı bu belgede durur. IRBIS bölge yazmaz ve serbest hedef seçimi açmaz. Sayısal iz, checksum’u geçen TTM cümlesinden gelir. TTM yoksa hedef konumu uydurulmaz.

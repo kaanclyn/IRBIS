@@ -19,6 +19,7 @@ Bu belge IRBIS geliştirme ekibi ve Cursor için hazırlanmıştır. Protokol al
 9. [IRBIS yazılımı ve operatör ekranı](#uygulama)
 10. [Kayıt, kabul testleri ve devreye alma](#test)
 11. [Paket kayıtları ve kaynaklar](#kanit)
+12. [Ek bulgu — 31 Aralık 2026](#ek-2026-12-31)
 
 <a id="baglanti"></a>
 ## 1. Bağlantılar ve sorumluluklar
@@ -76,6 +77,19 @@ Aşağıdaki A/B adları laboratuvar kayıtlarının etiketleridir. Kurulumda ci
 | `236.6.7.13:6891` | Referans istemcide ek grup | Rolü kurulumda doğrula |
 
 A kanalının görüntü adresi ilk keşif sırasında belirlenmelidir. 6003 durum portunu görüntü kaynağı olarak kullanma. Ethernet anahtarında multicast iletimini, VLAN üyeliğini ve işletim sistemi güvenlik duvarını kontrol et. Yönetilemeyen anahtarda PC başka iki cihaz arasındaki bütün tekil trafiği göremeyebilir.
+
+### 2.3 Ek bulgu — 31 Aralık 2026 beacon
+
+Bu bölüm yukarıdaki tabloyu değiştirmez. 31 Ekim v7 kaydındaki `01 B2` yanıtı ve 31 Aralık 2026’da aynı HALO24’ten alınan `01 B2` yanıtı, keşif yükünde iki tarayıcı adresi taşır. Portlar UDP hedef portudur. Adresler kurulumda yeniden beacon ile doğrulanır.
+
+| Belgedeki kanal | Görüntü | Kontrol | Rapor | Hedef raporu |
+|---|---|---|---|---|
+| B | `236.6.7.8:6678` | `236.6.7.10:6680` | `236.6.7.9:6679` | `236.6.7.19:6689` |
+| A | `236.6.7.13:6001` | `236.6.7.14:6002` | `236.6.7.13:6003` | `236.6.7.13:6006` |
+
+31 Aralık yanıtının kaynağı keşif anında `169.254.213.219` göründü. Aynı oturumda durum raporları `192.168.1.136` kaynağından geldi. Tek bir kaynak IP cihaz kimliği sayılmaz. Seri alanı bu yanıtta `2106505722` okundu. 31 Ekim kaydındaki seri alanı `130289224` idi. Seri değişimi ayrı kurulum kaydı ister.
+
+`6001` beacon’da A görüntü adresi olarak durur. v7 kaydında A standby kaldığı için bu portta spoke görülmedi. A kanalında Transmit kabulü, seçilen kanalın `01 C4` geçişi ve spoke akışı ile ayrıca doğrulanır. `6002` üzerinde v7 boyunca NSS periyodik `A0 C1` ve `03/04/05 C2` görüldü. Aynı kayıtta Transmit ve ayar komutları `6680` üzerindeydi.
 
 <a id="kontrol"></a>
 ## 3. Ortak kontrol ve durum yönetimi
@@ -487,3 +501,7 @@ Canlı yayın testleri, üretici kurulum talimatlarına uygun ve yetkili operat�
 ### 11.2 Uygulama kararı
 
 İlk teslimde ortak kontrolcü bağlantısı, gerçek PPI, ayarların geri okunması ve seri hedef ekranı birlikte ele alınır. Serbest hedef seçimi açı kalibrasyonuyla, hedef bırakma kimlik eşleştirmesiyle, bölge yazma ise kontrollü geçiş testiyle açılır. Aynı kurallar bütün Simrad kontrolcülerinde geçerlidir.
+
+### 11.3 Ek bulgu — 31 Aralık 2026 uygulama notu
+
+31 Ekim kaydı B kanalında TX, Standby ve ayar geri okumasını doğrular. A kanalının kontrol ve görüntü adresleri beacon’dan gelir. A kanalında operatör TX denemesi bu ek notun yazıldığı anda kayıtlı geçiş değildir. IRBIS açılışta TX göndermez, kapanışta Standby göndermez, NKOE veya keepalive yayımlamaz.
